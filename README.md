@@ -1,36 +1,92 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Folderly Translate
+
+A collaborative translation management app for **XCStrings** (Apple’s string catalog format). Upload base `.xcstrings` files, manage keys and translations per language, and export localized catalogs. Built with Next.js and [InstantDB](https://instantdb.com) for real-time sync and auth.
+
+## Features
+
+- **XCStrings workflow** — Upload base files, edit string keys and comments, add language projects, and export `.xcstrings`
+- **Role-based access** — Admins create/delete projects and manage users; translators edit and export
+- **Magic link auth** — Sign in with email (no passwords); see [AUTH_README.md](./AUTH_README.md) for roles and setup
+- **Real-time collaboration** — InstantDB powers live updates and presence
+- **Theme** — Light/dark mode with system preference support
+
+## Tech Stack
+
+- **Next.js 15** (App Router, Turbopack)
+- **React 19**
+- **InstantDB** — backend, auth, and real-time data
+- **Tailwind CSS 4** — styling
+- **Radix UI** — accessible components
+- **TypeScript**
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js 18+
+- An [InstantDB](https://instantdb.com) app (for backend and auth)
+
+### 1. Clone and install
+
+```bash
+git clone <your-repo-url>
+cd Folderly-Translate
+npm install
+```
+
+### 2. Configure InstantDB
+
+Create a `.env.local` in the project root:
+
+```bash
+NEXT_PUBLIC_INSTANT_APP_ID=your_instant_app_id
+```
+
+Use your InstantDB app ID from the [InstantDB dashboard](https://instantdb.com/dash). Enable **Magic code** auth in the dashboard so users can sign in with email.
+
+### 3. Run the dev server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). You’ll see the login screen; sign in with your email and the magic code sent to your inbox.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 4. First-time roles
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- New users get the **Translator** role by default.
+- To get an **Admin**: promote the first user in the InstantDB dashboard, or have an existing admin use the in-app User Management section.
+
+Details on roles, permissions, and troubleshooting: [AUTH_README.md](./AUTH_README.md).
+
+## Scripts
+
+| Command        | Description                |
+|----------------|----------------------------|
+| `npm run dev`  | Start dev server (Turbopack) |
+| `npm run build`| Production build           |
+| `npm run start`| Start production server    |
+| `npm run lint` | Run Next.js lint           |
+
+## Project Structure
+
+```
+app/
+├── components/       # Page and feature components
+│   ├── Auth/         # Login, user menu, role guard
+│   ├── Admin/        # User management (admin only)
+│   └── ...           # XCStrings editor, tables, dialogs
+├── contexts/         # Auth and theme context
+├── page.tsx          # Home (login or main app)
+└── layout.tsx
+lib/
+├── instant.ts        # InstantDB client init
+└── utils.ts
+instant.schema.ts     # InstantDB schema (users, projects, strings, etc.)
+```
 
 ## Learn More
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [Next.js Documentation](https://nextjs.org/docs)
+- [InstantDB Docs](https://instantdb.com/docs)
+- [XCStrings (Apple)](https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog)
