@@ -6,7 +6,6 @@ import { useAuth } from "../contexts/AuthContext";
 import { RoleGuard } from "./Auth/RoleGuard";
 import { User } from "lucide-react";
 import { LocalizationTable } from "./LocalizationTable";
-import { ExportButton } from "./ExportButton";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { CreateLanguageProjectDialog } from "./CreateLanguageProjectDialog";
 import {
@@ -63,6 +62,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+import { ExportButton } from "./ExportButton";
 
 export interface XCStringsData {
   version?: string;
@@ -830,37 +830,59 @@ export function XCStringsEditor() {
         <CardHeader>
           <div
             className="
-              flex
-              items-center justify-between
+              space-y-1
             "
           >
-            <div
+            <CardTitle
               className="
-                space-y-1
+                flex
+                items-center gap-2
               "
             >
-              <CardTitle
+              <Globe
                 className="
-                  flex
-                  items-center gap-2
+                  h-5 w-5
                 "
-              >
-                <Globe
+              />
+              Localizations
+            </CardTitle>
+            <CardDescription>
+              Select an existing localization file
+            </CardDescription>
+          </div>
+
+          <RoleGuard allowedRoles={["admin"]}>
+            <div
+              className="
+                flex
+                justify-between
+              "
+            >
+              {(baseFilesData?.baseFiles?.some(
+                (bf: any) => bf?.creator?.id === user?.id,
+              ) ||
+                uploadedData) && (
+                <Button
+                  onClick={() => setIsCreateLanguageProjectDialogOpen(true)}
+                  variant="outline"
                   className="
-                    h-5 w-5
+                    flex
+                    items-center gap-2
                   "
-                />
-                Localizations
-              </CardTitle>
-              <CardDescription>
-                Select an existing localization file
-              </CardDescription>
-            </div>
-            <RoleGuard allowedRoles={["admin"]}>
+                >
+                  <Plus
+                    className="
+                      h-4 w-4
+                    "
+                  />
+                  New Localization
+                </Button>
+              )}
+
               <div
                 className="
                   flex
-                  gap-2
+                  items-center gap-2
                 "
               >
                 <Button
@@ -881,29 +903,11 @@ export function XCStringsEditor() {
                     ? "Update XCStrings"
                     : "Upload XCStrings"}
                 </Button>
-                {(baseFilesData?.baseFiles?.some(
-                  (bf: any) => bf?.creator?.id === user?.id,
-                ) ||
-                  uploadedData) && (
-                  <Button
-                    onClick={() => setIsCreateLanguageProjectDialogOpen(true)}
-                    variant="outline"
-                    className="
-                      flex
-                      items-center gap-2
-                    "
-                  >
-                    <Plus
-                      className="
-                        h-4 w-4
-                      "
-                    />
-                    New Localization
-                  </Button>
-                )}
+
+                <ExportButton />
               </div>
-            </RoleGuard>
-          </div>
+            </div>
+          </RoleGuard>
         </CardHeader>
         <CardContent
           className="
@@ -1236,13 +1240,6 @@ export function XCStringsEditor() {
                     }
                   />
                 </TooltipProvider>
-
-                <RoleGuard allowedRoles={["admin"]}>
-                  <ExportButton
-                    projectId={currentProject}
-                    projectData={projectData}
-                  />
-                </RoleGuard>
               </div>
             </div>
           </CardHeader>

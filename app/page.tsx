@@ -4,6 +4,8 @@ import { XCStringsEditor } from "./components/XCStringsEditor";
 import { LoginForm } from "./components/Auth/LoginForm";
 import { UserMenu } from "./components/Auth/UserMenu";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { ExportButton } from "./components/ExportButton";
+import { RoleGuard } from "./components/Auth/RoleGuard";
 import { useAuth } from "./contexts/AuthContext";
 import { Languages } from "lucide-react";
 import Image from "next/image";
@@ -102,6 +104,7 @@ export default function Home() {
                 Folderly Translate
               </h1>
             </div>
+            
             <div
               className="
                 flex

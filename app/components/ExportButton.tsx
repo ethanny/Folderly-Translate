@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { XCStringsData } from "./XCStringsEditor";
 import { Button } from "@/components/ui/button";
 import { Download, Loader2 } from "lucide-react";
@@ -13,16 +13,17 @@ import {
   DialogFooter,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useAuth } from "../contexts/AuthContext";
 
-interface ExportButtonProps {
-  projectId: string;
-  projectData: any; // Simplified to accept the query result directly
-}
+export function ExportButton() {
+  const { user } = useAuth();
 
-export function ExportButton({ projectId, projectData }: ExportButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>([]);
+  const [selectedBaseFileId, setSelectedBaseFileId] = useState<string | null>(
+    null,
+  );
 
   // Fetch all projects with their translations and string keys
   const { data: allProjectsData, isLoading: allProjectsLoading } = db.useQuery({
@@ -32,11 +33,29 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
     },
   });
 
-  // Available languages from existing projects
-  const currentBaseFileId: string | null = useMemo(() => {
-    const t = projectData?.translations?.[0];
-    return t?.project?.baseFile?.id || null;
-  }, [projectData]);
+  // Fetch all base files so the user can choose which to export
+  const { data: baseFilesData, isLoading: baseFilesLoading } = db.useQuery({
+    baseFiles: {
+      creator: {},
+    },
+  });
+
+  const userBaseFiles = useMemo(
+    () =>
+      (baseFilesData?.baseFiles || []).filter(
+        (bf: any) => bf?.creator?.id === user?.id,
+      ),
+    [baseFilesData, user],
+  );
+
+  // When the dialog opens, default to the first base file for this user
+  useEffect(() => {
+    if (isDialogOpen && !selectedBaseFileId && userBaseFiles.length > 0) {
+      setSelectedBaseFileId(userBaseFiles[0].id);
+    }
+  }, [isDialogOpen, selectedBaseFileId, userBaseFiles]);
+
+  const currentBaseFileId: string | null = selectedBaseFileId;
 
   // Base file string keys (including shouldTranslate flag) and base translations
   const { data: baseKeysData } = db.useQuery(
@@ -45,6 +64,7 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
           stringKeys: {
             $: { where: { "baseFile.id": currentBaseFileId } },
             baseTranslations: {},
+            baseFile: {},
           },
         }
       : null,
@@ -77,12 +97,16 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
   const clearAll = () => setSelectedLanguages([]);
 
   const generateXCStringsFile = (): XCStringsData => {
+    if (!currentBaseFileId) {
+      throw new Error("No base file selected for export.");
+    }
+
     const strings: Record<string, any> = {};
 
     // Prefer base file's source language if available
     const sourceLanguage =
-      projectData.translations?.[0]?.stringKey?.baseFile?.sourceLanguage ||
-      projectData.translations?.[0]?.stringKey?.sourceLanguage ||
+      baseKeysData?.stringKeys?.[0]?.baseFile?.sourceLanguage ||
+      baseKeysData?.stringKeys?.[0]?.sourceLanguage ||
       "en";
 
     // Map of languageCode -> project entity
@@ -178,12 +202,14 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
     }
   };
 
+  const isExportDisabled = baseFilesLoading || !userBaseFiles.length;
+
   return (
     <Dialog open={isDialogOpen} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button
-          disabled={allProjectsLoading || !projectData?.translations?.length}
-          variant="default"
+          disabled={isExportDisabled}
+          variant="accent"
           className="
             flex
             items-center gap-2
@@ -217,14 +243,14 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
         "
       >
         <DialogHeader>
-          <DialogTitle>Select languages to include</DialogTitle>
+          <DialogTitle>Select base file and languages</DialogTitle>
         </DialogHeader>
         <div
           className="
-            space-y-3
+            space-y-4
           "
         >
-          {allProjectsLoading ? (
+          {baseFilesLoading ? (
             <div
               className="
                 flex
@@ -238,57 +264,120 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
                   animate-spin
                 "
               />{" "}
-              Loading languages...
+              Loading base files...
             </div>
-          ) : availableLanguages.length === 0 ? (
+          ) : !userBaseFiles.length ? (
             <div
               className="
                 text-sm text-muted-foreground
               "
             >
-              No projects found. Create language projects first.
+              No base file found. Upload an XCStrings file first.
             </div>
           ) : (
             <>
               <div
                 className="
-                  flex
-                  items-center gap-2
+                  space-y-1
                 "
               >
-                <Button size="sm" variant="outline" onClick={selectAll}>
-                  Select all
-                </Button>
-                <Button size="sm" variant="outline" onClick={clearAll}>
-                  Clear all
-                </Button>
+                <div
+                  className="
+                    text-xs font-medium text-muted-foreground
+                  "
+                >
+                  Base file
+                </div>
+                <select
+                  value={currentBaseFileId ?? ""}
+                  onChange={(e) =>
+                    setSelectedBaseFileId(e.target.value || null)
+                  }
+                  className="
+                    w-full
+                    rounded-md border border-input
+                    bg-background px-3 py-2
+                    text-sm shadow-sm
+                    focus-visible:outline-none
+                    focus-visible:ring-2
+                    focus-visible:ring-ring
+                  "
+                >
+                  {userBaseFiles.map((bf: any) => (
+                    <option key={bf.id} value={bf.id}>
+                      {bf.fileName || bf.id}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div
-                className="
-                  grid grid-cols-2
-                  gap-2
-                "
-              >
-                {availableLanguages.map((lang) => (
-                  <label
-                    key={lang}
+
+              {allProjectsLoading ? (
+                <div
+                  className="
+                    flex
+                    text-sm text-muted-foreground
+                    items-center gap-2
+                  "
+                >
+                  <Loader2
+                    className="
+                      h-4 w-4
+                      animate-spin
+                    "
+                  />{" "}
+                  Loading languages...
+                </div>
+              ) : availableLanguages.length === 0 ? (
+                <div
+                  className="
+                    text-sm text-muted-foreground
+                  "
+                >
+                  No projects found. Create language projects first.
+                </div>
+              ) : (
+                <>
+                  <div
                     className="
                       flex
-                      px-3 py-2
-                      text-sm
-                      border
-                      items-center gap-2 rounded
+                      items-center gap-2
                     "
                   >
-                    <input
-                      type="checkbox"
-                      checked={selectedLanguages.includes(lang)}
-                      onChange={() => toggleLanguage(lang)}
-                    />
-                    <span>{lang}</span>
-                  </label>
-                ))}
-              </div>
+                    <Button size="sm" variant="outline" onClick={selectAll}>
+                      Select all
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={clearAll}>
+                      Clear all
+                    </Button>
+                  </div>
+                  <div
+                    className="
+                      grid grid-cols-2
+                      gap-2
+                    "
+                  >
+                    {availableLanguages.map((lang) => (
+                      <label
+                        key={lang}
+                        className="
+                          flex
+                          px-3 py-2
+                          text-sm
+                          border
+                          items-center gap-2 rounded
+                        "
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedLanguages.includes(lang)}
+                          onChange={() => toggleLanguage(lang)}
+                        />
+                        <span>{lang}</span>
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -298,6 +387,8 @@ export function ExportButton({ projectId, projectData }: ExportButtonProps) {
             disabled={
               isExporting ||
               allProjectsLoading ||
+              baseFilesLoading ||
+              !currentBaseFileId ||
               selectedLanguages.length === 0
             }
           >
