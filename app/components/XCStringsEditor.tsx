@@ -322,12 +322,43 @@ export function XCStringsEditor() {
           deleteOps.push(db.tx.baseFiles[bf.id].delete());
         });
 
-        // Execute deletes in chunks to avoid timeouts
+        // Helper: transact a chunk with retry on timeout
+        const transactDeleteWithRetry = async (
+          chunk: any[],
+          retries = 3,
+        ): Promise<void> => {
+          for (let attempt = 1; attempt <= retries; attempt++) {
+            try {
+              await db.transact(chunk);
+              return;
+            } catch (err: any) {
+              const isTimeout =
+                err?.message?.includes("timed out") ||
+                err?.message?.includes("timeout") ||
+                err?.message?.includes("handle-receive");
+              if (isTimeout && attempt < retries) {
+                console.warn(
+                  `Delete timeout, retrying (${attempt}/${retries})...`,
+                );
+                await new Promise((r) => setTimeout(r, 500 * attempt));
+              } else {
+                throw err;
+              }
+            }
+          }
+        };
+
+        // Execute deletes in chunks with retry
         const chunkSize = 50;
+        const totalDeleteChunks = Math.ceil(deleteOps.length / chunkSize);
         for (let i = 0; i < deleteOps.length; i += chunkSize) {
+          const chunkIndex = Math.floor(i / chunkSize) + 1;
+          setLoadingMessage(
+            `Deleting existing data (${chunkIndex}/${totalDeleteChunks})...`,
+          );
           const chunk = deleteOps.slice(i, i + chunkSize);
-          await db.transact(chunk);
-          await new Promise((r) => setTimeout(r, 5));
+          await transactDeleteWithRetry(chunk);
+          await new Promise((r) => setTimeout(r, 50));
         }
         console.log(`Reset complete. Deleted ${deleteOps.length} records.`);
       } catch (resetErr) {
@@ -373,13 +404,15 @@ export function XCStringsEditor() {
         if (stringData.localizations) {
           Object.entries(stringData.localizations).forEach(
             ([languageCode, localization]: [string, any]) => {
+              // Only process entries that have a stringUnit (skip variations, plurals, etc.)
+              if (!localization?.stringUnit) return;
               const baseTranslationId = id();
               baseTranslationTransactions.push(
                 db.tx.baseTranslations[baseTranslationId]
                   .update({
                     languageCode,
-                    value: localization.stringUnit.value,
-                    state: localization.stringUnit.state,
+                    value: localization.stringUnit.value || "",
+                    state: localization.stringUnit.state || "translated",
                   })
                   .link({ stringKey: stringKeyId }),
               );
@@ -388,22 +421,61 @@ export function XCStringsEditor() {
         }
       });
 
-      // Execute create operations in chunks
-      const createChunkSize = 100;
+      // Helper: transact a chunk with retry on timeout
+      const transactWithRetry = async (
+        chunk: any[],
+        retries = 3,
+      ): Promise<void> => {
+        for (let attempt = 1; attempt <= retries; attempt++) {
+          try {
+            await db.transact(chunk);
+            return;
+          } catch (err: any) {
+            const isTimeout =
+              err?.message?.includes("timed out") ||
+              err?.message?.includes("timeout") ||
+              err?.message?.includes("handle-receive");
+            if (isTimeout && attempt < retries) {
+              console.warn(
+                `Transact timeout, retrying (${attempt}/${retries})...`,
+              );
+              await new Promise((r) => setTimeout(r, 500 * attempt));
+            } else {
+              throw err;
+            }
+          }
+        }
+      };
+
+      // Execute create operations in chunks with retry
+      const createChunkSize = 50;
+      const totalKeyChunks = Math.ceil(
+        stringKeyTransactions.length / createChunkSize,
+      );
       for (let i = 0; i < stringKeyTransactions.length; i += createChunkSize) {
+        const chunkIndex = Math.floor(i / createChunkSize) + 1;
+        setLoadingMessage(
+          `Creating string keys (${chunkIndex}/${totalKeyChunks})...`,
+        );
         const chunk = stringKeyTransactions.slice(i, i + createChunkSize);
-        await db.transact(chunk);
-        await new Promise((r) => setTimeout(r, 5));
+        await transactWithRetry(chunk);
+        await new Promise((r) => setTimeout(r, 50));
       }
-      setLoadingMessage("Creating base translations...");
+      const totalTransChunks = Math.ceil(
+        baseTranslationTransactions.length / createChunkSize,
+      );
       for (
         let i = 0;
         i < baseTranslationTransactions.length;
         i += createChunkSize
       ) {
+        const chunkIndex = Math.floor(i / createChunkSize) + 1;
+        setLoadingMessage(
+          `Creating base translations (${chunkIndex}/${totalTransChunks})...`,
+        );
         const chunk = baseTranslationTransactions.slice(i, i + createChunkSize);
-        await db.transact(chunk);
-        await new Promise((r) => setTimeout(r, 5));
+        await transactWithRetry(chunk);
+        await new Promise((r) => setTimeout(r, 50));
       }
 
       // Store the uploaded data with the baseFileId for later use
@@ -437,8 +509,8 @@ export function XCStringsEditor() {
         const projChunk = 50;
         for (let i = 0; i < projectCreations.length; i += projChunk) {
           const chunk = projectCreations.slice(i, i + projChunk);
-          await db.transact(chunk);
-          await new Promise((r) => setTimeout(r, 5));
+          await transactWithRetry(chunk);
+          await new Promise((r) => setTimeout(r, 50));
         }
 
         // Prefill translations from base for each restored project
@@ -471,16 +543,29 @@ export function XCStringsEditor() {
             );
           });
         });
-        const tChunk = 100;
+        const tChunk = 50;
+        const totalTChunks = Math.ceil(ops.length / tChunk);
         for (let i = 0; i < ops.length; i += tChunk) {
+          const chunkIndex = Math.floor(i / tChunk) + 1;
+          setLoadingMessage(
+            `Creating project translations (${chunkIndex}/${totalTChunks})...`,
+          );
           const chunk = ops.slice(i, i + tChunk);
-          await db.transact(chunk);
-          await new Promise((r) => setTimeout(r, 5));
+          await transactWithRetry(chunk);
+          await new Promise((r) => setTimeout(r, 50));
         }
       }
     } catch (error) {
       console.error("Error uploading file:", error);
-      alert("Error uploading file. Please try again.");
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "Unknown error";
+      alert(
+        `Error uploading file.\n\nDetails: ${message}\n\nPlease check the file and try again.`,
+      );
     } finally {
       setIsLoading(false);
       setLoadingMessage(null);
@@ -522,7 +607,34 @@ export function XCStringsEditor() {
     console.log("Debug - Base file ID:", baseFileId);
 
     setIsLoading(true);
+    setLoadingMessage("Creating project...");
     try {
+      // Helper: transact a chunk with retry on timeout
+      const transactWithRetry = async (
+        chunk: any[],
+        retries = 3,
+      ): Promise<void> => {
+        for (let attempt = 1; attempt <= retries; attempt++) {
+          try {
+            await db.transact(chunk);
+            return;
+          } catch (err: any) {
+            const isTimeout =
+              err?.message?.includes("timed out") ||
+              err?.message?.includes("timeout") ||
+              err?.message?.includes("handle-receive");
+            if (isTimeout && attempt < retries) {
+              console.warn(
+                `Transact timeout, retrying (${attempt}/${retries})...`,
+              );
+              await new Promise((r) => setTimeout(r, 500 * attempt));
+            } else {
+              throw err;
+            }
+          }
+        }
+      };
+
       // Create the language project and link to base file
       const projectId = id();
       const projectTransaction = db.tx.projects[projectId]
@@ -541,9 +653,10 @@ export function XCStringsEditor() {
       console.log(
         `Creating project ${projectId} with language ${languageCode}`,
       );
-      await db.transact([projectTransaction]);
+      await transactWithRetry([projectTransaction]);
 
       // Refetch string keys to get the latest base translations
+      setLoadingMessage("Fetching string keys...");
       const { data: freshStringKeysData } = await db.queryOnce({
         stringKeys: {
           baseTranslations: {},
@@ -557,19 +670,6 @@ export function XCStringsEditor() {
           stringKey: {},
         },
       });
-      console.log(
-        "Direct base translations query result:",
-        baseTranslationsData?.baseTranslations?.length || 0,
-      );
-      if (baseTranslationsData?.baseTranslations) {
-        console.log(
-          "Base translations by language (direct query):",
-          baseTranslationsData.baseTranslations.reduce((acc: any, bt: any) => {
-            acc[bt.languageCode] = (acc[bt.languageCode] || 0) + 1;
-            return acc;
-          }, {}),
-        );
-      }
 
       // Normalize language codes so matching is robust (case/underscore tolerant)
       const normalizeLang = (code: string) =>
@@ -579,20 +679,6 @@ export function XCStringsEditor() {
       // Create translations for this language
       const translationTransactions: any[] = [];
       const allStringKeys = freshStringKeysData?.stringKeys || [];
-      console.log("Fresh string keys count:", allStringKeys.length);
-
-      // Debug: Check what base translations we actually have
-      const allBaseTranslations = allStringKeys.flatMap(
-        (sk: any) => sk.baseTranslations || [],
-      );
-      console.log("Total base translations found:", allBaseTranslations.length);
-      console.log(
-        "Base translations by language:",
-        allBaseTranslations.reduce((acc: any, bt: any) => {
-          acc[bt.languageCode] = (acc[bt.languageCode] || 0) + 1;
-          return acc;
-        }, {}),
-      );
 
       // Filter string keys that belong to this base file
       const baseFileStringKeys = allStringKeys.filter(
@@ -608,23 +694,6 @@ export function XCStringsEditor() {
           (bt: any) => normalizeLang(bt.languageCode) === requestedLang,
         );
 
-        console.log(
-          `String key: ${stringKey.key}, Base translations: ${stringKey.baseTranslations?.length || 0}, Found for ${languageCode}: ${!!existingBaseTranslation}`,
-        );
-
-        // Debug: Show all base translations for this string key
-        if (
-          stringKey.baseTranslations &&
-          stringKey.baseTranslations.length > 0
-        ) {
-          console.log(
-            `  Base translations for ${stringKey.key}:`,
-            stringKey.baseTranslations.map(
-              (bt: any) => `${bt.languageCode}: "${bt.value}"`,
-            ),
-          );
-        }
-
         // Alternative approach: Find base translation directly from the baseTranslationsData
         let directBaseTranslation = null;
         if (baseTranslationsData?.baseTranslations) {
@@ -635,17 +704,9 @@ export function XCStringsEditor() {
           );
         }
 
-        console.log(
-          `Direct base translation found for ${stringKey.key}: ${!!directBaseTranslation}`,
-        );
-
         if (existingBaseTranslation || directBaseTranslation) {
           const translationToUse =
             existingBaseTranslation || directBaseTranslation;
-          // Use the existing base translation
-          console.log(
-            `Using existing translation for ${stringKey.key}: "${translationToUse.value}"`,
-          );
           const translationId = id();
           translationTransactions.push(
             db.tx.translations[translationId]
@@ -655,12 +716,7 @@ export function XCStringsEditor() {
               })
               .link({ stringKey: stringKey.id, project: projectId }),
           );
-          console.log(
-            `Created translation link: translation=${translationId} -> stringKey=${stringKey.id}, project=${projectId}`,
-          );
         } else if (stringKey.shouldTranslate) {
-          // Create empty translation for translatable strings that don't have existing translations
-          console.log(`Creating empty translation for ${stringKey.key}`);
           const translationId = id();
           translationTransactions.push(
             db.tx.translations[translationId]
@@ -670,17 +726,26 @@ export function XCStringsEditor() {
               })
               .link({ stringKey: stringKey.id, project: projectId }),
           );
-          console.log(
-            `Created empty translation link: translation=${translationId} -> stringKey=${stringKey.id}, project=${projectId}`,
-          );
         }
       });
 
       if (translationTransactions.length > 0) {
-        console.log(
-          `Executing ${translationTransactions.length} translation transactions`,
+        const chunkSize = 50;
+        const totalChunks = Math.ceil(
+          translationTransactions.length / chunkSize,
         );
-        await db.transact(translationTransactions);
+        console.log(
+          `Executing ${translationTransactions.length} translation transactions in ${totalChunks} chunks`,
+        );
+        for (let i = 0; i < translationTransactions.length; i += chunkSize) {
+          const chunkIndex = Math.floor(i / chunkSize) + 1;
+          setLoadingMessage(
+            `Linking translations (${chunkIndex}/${totalChunks})...`,
+          );
+          const chunk = translationTransactions.slice(i, i + chunkSize);
+          await transactWithRetry(chunk);
+          await new Promise((r) => setTimeout(r, 50));
+        }
         console.log("Translation transactions completed successfully");
       } else {
         console.log("No translation transactions to execute");
@@ -690,9 +755,18 @@ export function XCStringsEditor() {
       setIsCreateLanguageProjectDialogOpen(false);
     } catch (error) {
       console.error("Error creating language project:", error);
-      alert("Error creating language project. Please try again.");
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "Unknown error";
+      alert(
+        `Error creating language project.\n\nDetails: ${message}\n\nPlease try again.`,
+      );
     } finally {
       setIsLoading(false);
+      setLoadingMessage(null);
     }
   };
 

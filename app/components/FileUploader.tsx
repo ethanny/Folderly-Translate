@@ -57,7 +57,15 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
       onFileUpload(data, file.name);
     } catch (error) {
       console.error("Error parsing file:", error);
-      alert("Error parsing XCStrings file. Please check the file format.");
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "Unknown error";
+      alert(
+        `Error parsing XCStrings file.\n\nDetails: ${message}\n\nPlease check that the file is valid JSON and follows the XCStrings schema.`,
+      );
     }
   };
 

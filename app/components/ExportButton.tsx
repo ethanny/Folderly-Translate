@@ -24,6 +24,9 @@ export function ExportButton() {
   const [selectedBaseFileId, setSelectedBaseFileId] = useState<string | null>(
     null,
   );
+  const [exportFormats, setExportFormats] = useState<
+    Array<"xcstrings" | "android">
+  >(["xcstrings"]);
 
   // Fetch all projects with their translations and string keys
   const { data: allProjectsData, isLoading: allProjectsLoading } = db.useQuery({
@@ -183,16 +186,63 @@ export function ExportButton() {
     setIsExporting(true);
     try {
       const xcstringsData = generateXCStringsFile();
-      const jsonString = JSON.stringify(xcstringsData, null, 2);
-      const blob = new Blob([jsonString], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Localizable.xcstrings`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+
+      // Export one file per selected format
+      for (const format of exportFormats) {
+        let fileContents: string;
+        let mimeType: string;
+        let fileName: string;
+
+        if (format === "xcstrings") {
+          fileContents = JSON.stringify(xcstringsData, null, 2);
+          mimeType = "application/json";
+          fileName = "Localizable.xcstrings";
+        } else {
+          // Android strings.xml export (single selected language)
+          const lang = selectedLanguages[0];
+          const lines: string[] = [];
+          lines.push('<?xml version="1.0" encoding="utf-8"?>');
+          lines.push("<resources>");
+
+          Object.entries(xcstringsData.strings).forEach(
+            ([key, value]: [string, any]) => {
+              // Skip keys explicitly marked as non-translatable
+              if (value?.shouldTranslate === false) return;
+
+              const localized =
+                value?.localizations?.[lang]?.stringUnit?.value ??
+                value?.localizations?.[lang]?.value;
+              if (!localized || !String(localized).trim()) return;
+
+              const escapedValue = String(localized)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, '\\"')
+                .replace(/'/g, "\\'");
+
+              lines.push(`  <string name="${key}">${escapedValue}</string>`);
+            },
+          );
+
+          lines.push("</resources>");
+
+          fileContents = lines.join("\n");
+          mimeType = "application/xml";
+          fileName = "strings.xml";
+        }
+
+        const blob = new Blob([fileContents], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
+
       setIsDialogOpen(false);
     } catch (error) {
       console.error("Error exporting file:", error);
@@ -243,13 +293,13 @@ export function ExportButton() {
         "
       >
         <DialogHeader>
-          <DialogTitle>Select base file and languages</DialogTitle>
+          <DialogTitle>Select base file, format, and languages</DialogTitle>
         </DialogHeader>
-        <div
-          className="
-            space-y-4
-          "
-        >
+            <div
+              className="
+                space-y-4
+              "
+            >
           {baseFilesLoading ? (
             <div
               className="
@@ -276,6 +326,7 @@ export function ExportButton() {
             </div>
           ) : (
             <>
+              {/* Base file selection */}
               <div
                 className="
                   space-y-1
@@ -311,6 +362,69 @@ export function ExportButton() {
                 </select>
               </div>
 
+              {/* Format selection, using same style as language tiles */}
+              <div
+                className="
+                  space-y-2
+                "
+              >
+                <div
+                  className="
+                    text-xs font-medium text-muted-foreground
+                  "
+                >
+                  Formats
+                </div>
+                <div
+                  className="
+                    grid grid-cols-1
+                    gap-2
+                  "
+                >
+                  {[
+                    {
+                      id: "xcstrings" as const,
+                      label: "Localizable.xcstrings (iOS/macOS)",
+                    },
+                    {
+                      id: "android" as const,
+                      label: "strings.xml (Android)",
+                    },
+                  ].map((format) => (
+                    <label
+                      key={format.id}
+                      className="
+                        flex
+                        px-3 py-2
+                        text-sm
+                        border
+                        items-center gap-2 rounded
+                      "
+                    >
+                      <input
+                        type="checkbox"
+                        checked={exportFormats.includes(format.id)}
+                        onChange={(e) => {
+                          setExportFormats((prev) => {
+                            if (e.target.checked) {
+                              return Array.from(
+                                new Set([...prev, format.id]),
+                              ) as Array<"xcstrings" | "android">;
+                            }
+                            const next = prev.filter((f) => f !== format.id);
+                            // Ensure at least one format is always selected
+                            return (next.length
+                              ? next
+                              : ["xcstrings"]) as Array<"xcstrings" | "android">;
+                          });
+                        }}
+                      />
+                      <span>{format.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               {allProjectsLoading ? (
                 <div
                   className="
@@ -337,6 +451,13 @@ export function ExportButton() {
                 </div>
               ) : (
                 <>
+                  <div
+                    className="
+                      text-xs font-medium text-muted-foreground
+                    "
+                  >
+                    Languages
+                  </div>
                   <div
                     className="
                       flex
@@ -389,10 +510,11 @@ export function ExportButton() {
               allProjectsLoading ||
               baseFilesLoading ||
               !currentBaseFileId ||
-              selectedLanguages.length === 0
+              selectedLanguages.length === 0 ||
+              exportFormats.length === 0
             }
           >
-            {isExporting ? "Exporting..." : "Export Localizable.xcstrings"}
+            {isExporting ? "Exporting..." : "Export"}
           </Button>
         </DialogFooter>
       </DialogContent>
