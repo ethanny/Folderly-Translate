@@ -928,7 +928,8 @@ export function XCStringsEditor() {
           <RoleGuard allowedRoles={["admin"]}>
             <div
               className="
-                flex flex-col gap-2
+                flex flex-col
+                gap-2
                 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between
               "
             >
@@ -958,8 +959,9 @@ export function XCStringsEditor() {
 
               <div
                 className="
-                  flex flex-col gap-2
-                  sm:flex-row sm:items-center sm:ml-auto
+                  flex flex-col
+                  gap-2
+                  sm:flex-row sm:ml-auto sm:items-center
                 "
               >
                 <Button
@@ -1254,14 +1256,14 @@ export function XCStringsEditor() {
                               ></div>
                             </div>
                           </div>
-                          <p
+                          {/* <p
                             className="
                               text-sm text-muted-foreground
                             "
                           >
                             Updated:{" "}
                             {new Date(project.updatedAt).toLocaleDateString()}
-                          </p>
+                          </p> */}
                         </div>
                       </div>
                     </CardContent>
@@ -1275,7 +1277,7 @@ export function XCStringsEditor() {
                 text-center text-muted-foreground
               "
             >
-              No localization files found. Upload an XCStrings file to get
+              No localization projects found. Upload a localization file to get
               started.
             </p>
           )}

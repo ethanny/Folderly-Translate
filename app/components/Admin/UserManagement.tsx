@@ -98,7 +98,12 @@ export function UserManagement() {
     );
   }
 
-  const users = usersData?.users || [];
+  const users = [...(usersData?.users || [])].sort((a, b) => {
+    const roleOrder: Record<string, number> = { admin: 0, translator: 1 };
+    const aOrder = roleOrder[a.role ?? ''] ?? 2;
+    const bOrder = roleOrder[b.role ?? ''] ?? 2;
+    return aOrder - bOrder;
+  });
 
   return (
     <div>
@@ -136,7 +141,7 @@ export function UserManagement() {
                 <TableRow>
                   <TableHead>User</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>Joined</TableHead>
+                  {/* <TableHead>Joined</TableHead> */}
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -179,13 +184,13 @@ export function UserManagement() {
                           : "No Role"}
                       </Badge>
                     </TableCell>
-                    <TableCell
+                    {/* <TableCell
                       className="
                         text-sm text-muted-foreground
                       "
                     >
                       {new Date(user.createdAt).toLocaleDateString()}
-                    </TableCell>
+                    </TableCell> */}
                     <TableCell>
                       <Select
                         value={user.role}
