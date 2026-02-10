@@ -14,6 +14,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useAuth } from "../contexts/AuthContext";
+import JSZip from "jszip";
 
 export function ExportButton() {
   const { user } = useAuth();
@@ -182,65 +183,109 @@ export function ExportButton() {
     return { version: "1.0", sourceLanguage, strings };
   };
 
+  // Build an Android strings.xml for a single language
+  const buildAndroidStringsXml = (
+    xcstringsData: XCStringsData,
+    lang: string,
+  ): string => {
+    const isSourceLang = lang === (xcstringsData.sourceLanguage || "en");
+    const lines: string[] = [];
+    lines.push('<?xml version="1.0" encoding="utf-8"?>');
+    lines.push("<resources>");
+
+    Object.entries(xcstringsData.strings).forEach(
+      ([key, value]: [string, any]) => {
+        if (value?.shouldTranslate === false) return;
+
+        let text: string | undefined;
+
+        if (isSourceLang) {
+          // For the source language, try the localization first, then fall back
+          // to the key itself (in .xcstrings the key IS the English string)
+          text =
+            value?.localizations?.[lang]?.stringUnit?.value ??
+            value?.localizations?.[lang]?.value ??
+            key;
+        } else {
+          text =
+            value?.localizations?.[lang]?.stringUnit?.value ??
+            value?.localizations?.[lang]?.value;
+        }
+
+        if (!text || !String(text).trim()) return;
+
+        const escapedValue = String(text)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, '\\"')
+          .replace(/'/g, "\\'");
+
+        lines.push(`  <string name="${key}">${escapedValue}</string>`);
+      },
+    );
+
+    lines.push("</resources>");
+    return lines.join("\n");
+  };
+
+  const downloadBlob = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const handleExport = async () => {
     setIsExporting(true);
     try {
       const xcstringsData = generateXCStringsFile();
+      const sourceLanguage = xcstringsData.sourceLanguage || "en";
+      const hasXcstrings = exportFormats.includes("xcstrings");
+      const hasAndroid = exportFormats.includes("android");
 
-      // Export one file per selected format
-      for (const format of exportFormats) {
-        let fileContents: string;
-        let mimeType: string;
-        let fileName: string;
+      // iOS only: download the file directly (no zip needed)
+      if (hasXcstrings && !hasAndroid) {
+        const xcstringsContent = JSON.stringify(xcstringsData, null, 2);
+        const blob = new Blob([xcstringsContent], { type: "application/json" });
+        downloadBlob(blob, "Localizable.xcstrings");
+      } else {
+        // Android only or both: produce a ZIP
+        const zip = new JSZip();
 
-        if (format === "xcstrings") {
-          fileContents = JSON.stringify(xcstringsData, null, 2);
-          mimeType = "application/json";
-          fileName = "Localizable.xcstrings";
-        } else {
-          // Android strings.xml export (single selected language)
-          const lang = selectedLanguages[0];
-          const lines: string[] = [];
-          lines.push('<?xml version="1.0" encoding="utf-8"?>');
-          lines.push("<resources>");
-
-          Object.entries(xcstringsData.strings).forEach(
-            ([key, value]: [string, any]) => {
-              // Skip keys explicitly marked as non-translatable
-              if (value?.shouldTranslate === false) return;
-
-              const localized =
-                value?.localizations?.[lang]?.stringUnit?.value ??
-                value?.localizations?.[lang]?.value;
-              if (!localized || !String(localized).trim()) return;
-
-              const escapedValue = String(localized)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, '\\"')
-                .replace(/'/g, "\\'");
-
-              lines.push(`  <string name="${key}">${escapedValue}</string>`);
-            },
-          );
-
-          lines.push("</resources>");
-
-          fileContents = lines.join("\n");
-          mimeType = "application/xml";
-          fileName = "strings.xml";
+        if (hasXcstrings) {
+          const xcstringsContent = JSON.stringify(xcstringsData, null, 2);
+          zip.file("iOS/Localizable.xcstrings", xcstringsContent);
         }
 
-        const blob = new Blob([fileContents], { type: mimeType });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
+        if (hasAndroid) {
+          const prefix = hasXcstrings ? "Android/" : "";
+
+          // Default source-language file
+          const defaultXml = buildAndroidStringsXml(
+            xcstringsData,
+            sourceLanguage,
+          );
+          zip.file(`${prefix}strings.xml`, defaultXml);
+
+          // One file per additional selected language
+          selectedLanguages.forEach((lang) => {
+            if (lang === sourceLanguage) return;
+            const xml = buildAndroidStringsXml(xcstringsData, lang);
+            zip.file(`${prefix}strings-${lang}.xml`, xml);
+          });
+        }
+
+        const zipBlob = await zip.generateAsync({ type: "blob" });
+        const zipName =
+          hasXcstrings && hasAndroid
+            ? "localizations.zip"
+            : "android-strings.zip";
+        downloadBlob(zipBlob, zipName);
       }
 
       setIsDialogOpen(false);
