@@ -214,14 +214,22 @@ export function ExportButton() {
 
         if (!text || !String(text).trim()) return;
 
+        // Escape the key for use in XML attribute (name="...")
+        const escapedKey = key
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+
+        // Escape the value for use in XML element text
         const escapedValue = String(text)
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
-          .replace(/"/g, '\\"')
-          .replace(/'/g, "\\'");
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
 
-        lines.push(`  <string name="${key}">${escapedValue}</string>`);
+        lines.push(`  <string name="${escapedKey}">${escapedValue}</string>`);
       },
     );
 
@@ -305,9 +313,12 @@ export function ExportButton() {
         <Button
           disabled={isExportDisabled}
           variant="accent"
+          size="sm"
           className="
             flex
+            w-full
             items-center gap-2
+            sm:w-auto
           "
         >
           {isExporting ? (
@@ -327,7 +338,7 @@ export function ExportButton() {
                   h-4 w-4
                 "
               />
-              Export XCStrings
+              Export Localization
             </>
           )}
         </Button>

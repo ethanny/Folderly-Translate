@@ -23,6 +23,74 @@ interface FileUploaderProps {
   isLoading: boolean;
 }
 
+// Parse an Android strings.xml file into XCStringsData
+function parseStringsXml(xmlText: string): XCStringsData {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, "application/xml");
+
+  // Check for XML parse errors
+  const parseError = doc.querySelector("parsererror");
+  if (parseError) {
+    throw new Error(
+      `Invalid XML: ${parseError.textContent?.slice(0, 200) || "parse error"}`,
+    );
+  }
+
+  const resources = doc.querySelector("resources");
+  if (!resources) {
+    throw new Error(
+      'Invalid strings.xml: missing <resources> root element',
+    );
+  }
+
+  const strings: XCStringsData["strings"] = {};
+
+  // Process <string name="key">value</string> elements
+  const stringElements = resources.querySelectorAll("string");
+  stringElements.forEach((el) => {
+    const name = el.getAttribute("name");
+    if (!name) return;
+
+    // Get the text content, unescaping XML entities automatically via DOM
+    const value = el.textContent || "";
+
+    const translatable = el.getAttribute("translatable");
+
+    strings[name] = {
+      shouldTranslate: translatable === "false" ? false : true,
+      // The value becomes the "en" localization (source language)
+      localizations: {
+        en: {
+          stringUnit: {
+            state: "translated",
+            value,
+          },
+        },
+      },
+    };
+  });
+
+  if (Object.keys(strings).length === 0) {
+    throw new Error(
+      "No <string> entries found in the XML. Please check the file format.",
+    );
+  }
+
+  return {
+    version: "1.0",
+    sourceLanguage: "en",
+    strings,
+  };
+}
+
+const SUPPORTED_EXTENSIONS = [".xcstrings", ".xml"];
+
+function isSupported(fileName: string): boolean {
+  return SUPPORTED_EXTENSIONS.some((ext) =>
+    fileName.toLowerCase().endsWith(ext),
+  );
+}
+
 export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragState, setDragState] = useState<
@@ -35,23 +103,30 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    if (!file.name.endsWith(".xcstrings")) {
-      alert("Please select a valid .xcstrings file");
+    if (!isSupported(file.name)) {
+      alert("Please select a valid .xcstrings or strings.xml file");
       return;
     }
 
     try {
       const text = await file.text();
-      const data = JSON.parse(text) as XCStringsData;
 
-      // Validate the structure
-      if (!data.sourceLanguage || !data.strings) {
-        throw new Error("Invalid XCStrings file format");
-      }
+      let data: XCStringsData;
 
-      // Set default version if not present (for backwards compatibility)
-      if (!data.version) {
-        data.version = "1.0";
+      if (file.name.toLowerCase().endsWith(".xcstrings")) {
+        // Parse as XCStrings JSON
+        data = JSON.parse(text) as XCStringsData;
+
+        if (!data.sourceLanguage || !data.strings) {
+          throw new Error("Invalid XCStrings file format");
+        }
+
+        if (!data.version) {
+          data.version = "1.0";
+        }
+      } else {
+        // Parse as Android strings.xml
+        data = parseStringsXml(text);
       }
 
       onFileUpload(data, file.name);
@@ -64,7 +139,7 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
             ? error
             : "Unknown error";
       alert(
-        `Error parsing XCStrings file.\n\nDetails: ${message}\n\nPlease check that the file is valid JSON and follows the XCStrings schema.`,
+        `Error parsing file.\n\nDetails: ${message}\n\nPlease check that the file is valid and follows the expected schema.`,
       );
     }
   };
@@ -75,7 +150,7 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
 
     const file = event.dataTransfer.files[0];
 
-    if (file && file.name.endsWith(".xcstrings")) {
+    if (file && isSupported(file.name)) {
       // Simulate file input change
       const dt = new DataTransfer();
       dt.items.add(file);
@@ -86,7 +161,7 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
         );
       }
     } else {
-      alert("Please drop a valid .xcstrings file");
+      alert("Please drop a valid .xcstrings or strings.xml file");
     }
   };
 
@@ -225,14 +300,14 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
             `}
           >
             {dragState === "dragOver" &&
-              "Release to upload your .xcstrings file"}
+              "Release to upload your localization file"}
             {dragState === "validFile" &&
-              "Perfect! Valid .xcstrings file detected"}
+              "Perfect! Valid localization file detected"}
             {dragState === "invalidFile" &&
-              "Invalid file type - .xcstrings files only"}
+              "Invalid file type - .xcstrings or .xml files only"}
             {dragState === "idle" && (
               <>
-                Drop your .xcstrings file here or
+                Drop your localization file here or
                 <Button
                   variant="outline"
                   onClick={() => fileInputRef.current?.click()}
@@ -254,7 +329,7 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
                 text-sm text-muted-foreground
               "
             >
-              Supports XCStrings files from Xcode
+              Supports .xcstrings (iOS/Xcode) and strings.xml (Android)
             </p>
           )}
         </div>
@@ -286,7 +361,7 @@ export function FileUploader({ onFileUpload, isLoading }: FileUploaderProps) {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".xcstrings"
+        accept=".xcstrings,.xml"
         onChange={handleFileSelect}
         disabled={isLoading}
         className="

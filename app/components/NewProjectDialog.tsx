@@ -55,8 +55,8 @@ export function NewProjectDialog({
               "
             />
             {hasExistingBaseFile
-              ? "Update XCStrings File"
-              : "Upload XCStrings File"}
+              ? "Update Localization File"
+              : "Upload Localization File"}
           </DialogTitle>
           <DialogDescription>
             {hasExistingBaseFile && existingBaseFileName ? (

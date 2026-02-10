@@ -928,8 +928,8 @@ export function XCStringsEditor() {
           <RoleGuard allowedRoles={["admin"]}>
             <div
               className="
-                flex
-                justify-between
+                flex flex-col gap-2
+                sm:flex-row sm:flex-wrap sm:items-center sm:justify-between
               "
             >
               {(baseFilesData?.baseFiles?.some(
@@ -939,9 +939,12 @@ export function XCStringsEditor() {
                 <Button
                   onClick={() => setIsCreateLanguageProjectDialogOpen(true)}
                   variant="outline"
+                  size="sm"
                   className="
                     flex
+                    w-full
                     items-center gap-2
+                    sm:w-auto
                   "
                 >
                   <Plus
@@ -955,15 +958,18 @@ export function XCStringsEditor() {
 
               <div
                 className="
-                  flex
-                  items-center gap-2
+                  flex flex-col gap-2
+                  sm:flex-row sm:items-center sm:ml-auto
                 "
               >
                 <Button
                   onClick={handleNewProject}
+                  size="sm"
                   className="
                     flex
+                    w-full
                     items-center gap-2
+                    sm:w-auto
                   "
                 >
                   <Plus
@@ -974,8 +980,8 @@ export function XCStringsEditor() {
                   {baseFilesData?.baseFiles?.some(
                     (bf: any) => bf?.creator?.id === user?.id,
                   ) || uploadedData
-                    ? "Update XCStrings"
-                    : "Upload XCStrings"}
+                    ? "Update Localization File"
+                    : "Upload Localization File"}
                 </Button>
 
                 <ExportButton />

@@ -259,14 +259,13 @@ export function LocalizationTable({
 
         <span
           className="
-          w-full
+            w-full
             text-sm text-muted-foreground
           "
         >
           {filteredTranslations.length} strings • Language:{" "}
           {projectLanguage || "Unknown"}
         </span>
-
 
         <RoleGuard allowedRoles={["translator"]}>
           <Dialog>
